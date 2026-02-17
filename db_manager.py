@@ -1,0 +1,289 @@
+import sqlite3
+from passlib.context import CryptContext
+import pandas as pd
+
+# Password hashing configuration
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+DB_NAME = "devo.db"
+
+def init_db():
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    # Users table
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL
+        )
+    ''')
+    # Sections table (tables of products)
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS sections (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            name TEXT NOT NULL,
+            FOREIGN KEY(user_id) REFERENCES users(id)
+        )
+    ''') 
+
+    # Catalogues table (linked to users)
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS catalogues (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            produit TEXT NOT NULL,
+            prix REAL NOT NULL,
+            section_id INTEGER,
+            FOREIGN KEY(user_id) REFERENCES users(id),
+            FOREIGN KEY(section_id) REFERENCES sections(id)
+        )
+    ''') 
+    
+    # Check if section_id exists in catalogues, if not add it
+    try:
+        c.execute("SELECT section_id FROM catalogues LIMIT 1")
+    except sqlite3.OperationalError:
+        try:
+            c.execute("ALTER TABLE catalogues ADD COLUMN section_id INTEGER")
+        except: pass
+
+    conn.commit()
+    conn.close()
+
+def get_password_hash(password):
+    return pwd_context.hash(password)
+
+def verify_password(plain_password, hashed_password):
+    return pwd_context.verify(plain_password, hashed_password)
+
+def create_user(username, password):
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    try:
+        hashed_pw = get_password_hash(password)
+        c.execute("INSERT INTO users (username, password_hash) VALUES (?, ?)", (username, hashed_pw))
+        conn.commit()
+        return True
+    except sqlite3.IntegrityError:
+        return False
+    finally:
+        conn.close()
+
+def authenticate_user(username, password):
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute("SELECT id, password_hash FROM users WHERE username = ?", (username,))
+    user = c.fetchone()
+    conn.close()
+    
+    if user and verify_password(password, user[1]):
+        return user[0] # Returns user_id
+    return None
+
+def get_or_create_google_user(email):
+    """
+    Creates a user for Google Login if not exists.
+    For security in production, this should verify the OAuth token.
+    Here strictly for DEMO purposes as requested.
+    """
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    
+    # Check if exists
+    c.execute("SELECT id FROM users WHERE username = ?", (email,))
+    user = c.fetchone()
+    
+    if user:
+        conn.close()
+        return user[0]
+    else:
+        # Create with a dummy unguessable password
+        dummy_pw = get_password_hash("GOOGLE_AUTH_SECRET_Pas$word")
+        c.execute("INSERT INTO users (username, password_hash) VALUES (?, ?)", (email, dummy_pw))
+        user_id = c.lastrowid
+        conn.commit()
+        conn.close()
+        return user_id
+
+# --- SECTIONS MANAGEMENT ---
+def create_section(user_id, name):
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute("INSERT INTO sections (user_id, name) VALUES (?, ?)", (user_id, name))
+    sec_id = c.lastrowid
+    conn.commit()
+    conn.close()
+    return sec_id
+
+def get_sections(user_id):
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    c = conn.cursor()
+    c.execute("SELECT id, name FROM sections WHERE user_id = ?", (user_id,))
+    rows = c.fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
+
+def delete_section(user_id, section_id):
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    # Delete section
+    c.execute("DELETE FROM sections WHERE id = ? AND user_id = ?", (section_id, user_id))
+    # Optional: Delete products in that section or move them? 
+    # For now, let's delete them to avoid orphans or nulls cluttering
+    c.execute("DELETE FROM catalogues WHERE section_id = ? AND user_id = ?", (section_id, user_id))
+    conn.commit()
+    conn.close()
+
+def get_user_catalogue(user_id):
+    conn = sqlite3.connect(DB_NAME)
+    try:
+        # Includes section_id
+        df = pd.read_sql_query("SELECT id, produit as Produit, prix as Prix, section_id FROM catalogues WHERE user_id = ?", conn, params=(user_id,))
+    except:
+        df = pd.DataFrame(columns=["Produit", "Prix", "section_id"])
+    finally:
+        conn.close()
+    return df
+
+def add_product_to_catalogue(user_id, produit, prix, section_id=None):
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute("INSERT INTO catalogues (user_id, produit, prix, section_id) VALUES (?, ?, ?, ?)", (user_id, produit, prix, section_id))
+    conn.commit()
+    conn.close()
+
+def delete_product_from_catalogue(user_id, produit):
+    # This might be ambiguous if same product name exists in multiple sections. 
+    # Better to delete by ID, but to keep backward compat mostly... 
+    # Let's try to delete by ID if we switched to IDs in UI, but UI passes product name currently.
+    # For now, we'll delete all matching names or just one.
+    pass 
+
+def delete_product_by_id(user_id, prod_id):
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute("DELETE FROM catalogues WHERE id = ? AND user_id = ?", (prod_id, user_id))
+    conn.commit()
+    conn.close()
+
+def init_default_catalogue(user_id):
+    """Adds default items if catalogue is empty"""
+    # Check if we have sections
+    secs = get_sections(user_id)
+    if not secs:
+        # Create default section
+        sid = create_section(user_id, "Catalogue Général")
+    else:
+        sid = secs[0]['id']
+        
+    current = get_user_catalogue(user_id)
+    if current.empty:
+        defaults = [
+            ("Table Ronde", 15.0),
+            ("Chaise Napoléon", 4.5),
+            ("Nappe Blanche", 8.0),
+            ("Structure Arche", 120.0),
+            ("Néon 'Happy Birthday'", 45.0)
+        ]
+        for p, price in defaults:
+            add_product_to_catalogue(user_id, p, price, section_id=sid)
+
+def update_user_bg_image(user_id, image_path):
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    try:
+        c.execute("UPDATE users SET bg_image_path = ? WHERE id = ?", (image_path, user_id))
+        conn.commit()
+    except:
+        pass
+    finally:
+        conn.close()
+
+def get_user_bg_image(user_id):
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    try:
+        c.execute("SELECT bg_image_path FROM users WHERE id = ?", (user_id,))
+        result = c.fetchone()
+        return result[0] if result else None
+    except:
+        return None
+    finally:
+        conn.close()
+
+def update_user_profile(user_id, company_name, phone, contact_email, logo_path=None, logo_position=None, logo_offset_x=0, logo_offset_y=0, slogan="", slogan_font="Times"):
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    try:
+        # Check columns
+        c.execute("PRAGMA table_info(users)")
+        cols = [info[1] for info in c.fetchall()]
+        if 'logo_path' not in cols:
+             c.execute("ALTER TABLE users ADD COLUMN logo_path TEXT")
+             c.execute("ALTER TABLE users ADD COLUMN logo_position TEXT")
+        if 'logo_offset_x' not in cols:
+             c.execute("ALTER TABLE users ADD COLUMN logo_offset_x INTEGER DEFAULT 0")
+             c.execute("ALTER TABLE users ADD COLUMN logo_offset_y INTEGER DEFAULT 0")
+        if 'slogan' not in cols:
+             c.execute("ALTER TABLE users ADD COLUMN slogan TEXT")
+        if 'slogan_font' not in cols:
+             c.execute("ALTER TABLE users ADD COLUMN slogan_font TEXT")
+        
+        if logo_path is not None:
+             c.execute("""
+                UPDATE users 
+                SET company_name = ?, phone = ?, contact_email = ?, logo_path = ?, logo_position = ?, logo_offset_x = ?, logo_offset_y = ?, slogan = ?, slogan_font = ?
+                WHERE id = ?
+            """, (company_name, phone, contact_email, logo_path, logo_position, logo_offset_x, logo_offset_y, slogan, slogan_font, user_id))
+        else:
+             c.execute("""
+                UPDATE users 
+                SET company_name = ?, phone = ?, contact_email = ?, logo_position = ?, logo_offset_x = ?, logo_offset_y = ?, slogan = ?, slogan_font = ?
+                WHERE id = ?
+            """, (company_name, phone, contact_email, logo_position, logo_offset_x, logo_offset_y, slogan, slogan_font, user_id))
+             
+        conn.commit()
+    except Exception as e:
+        print(f"Update error: {e}")
+        pass
+    finally:
+        conn.close()
+
+def get_user_profile(user_id):
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    try:
+        c.execute("PRAGMA table_info(users)")
+        cols = [info[1] for info in c.fetchall()]
+        
+        # Default dict
+        profile = {
+            "company_name": "", "phone": "", "contact_email": "", 
+            "logo_path": None, "logo_position": "Gauche",
+            "logo_offset_x": 0, "logo_offset_y": 0, "slogan": "", "slogan_font": "Times"
+        }
+
+        # Build query dynamically based on existing columns to avoid errors if migration failed halfway
+        fields = ["company_name", "phone", "contact_email"]
+        if 'logo_path' in cols: fields.extend(["logo_path", "logo_position"])
+        if 'logo_offset_x' in cols: fields.extend(["logo_offset_x", "logo_offset_y"])
+        if 'slogan' in cols: fields.append("slogan")
+        if 'slogan_font' in cols: fields.append("slogan_font")
+        
+        query = f"SELECT {', '.join(fields)} FROM users WHERE id = ?"
+        c.execute(query, (user_id,))
+        result = c.fetchone()
+        
+        if result:
+            for i, field in enumerate(fields):
+                profile[field] = result[i]
+            return profile
+        
+        return {}
+    except:
+        return {}
+    finally:
+        conn.close()

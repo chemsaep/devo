@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Devo Pro - BTS SIO</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; display: flex; height: 100vh; margin: 0; background: #f4f4f9; }
+
+        /* SIDEBAR GAUCHE */
+        .sidebar { width: 350px; background: white; padding: 20px; border-right: 1px solid #ddd; display: flex; flex-direction: column; gap: 15px; }
+        h1 { color: #6c5ce7; margin-top: 0; }
+        label { font-weight: bold; font-size: 0.9em; margin-bottom: 5px; display: block; }
+        textarea { width: 100%; height: 100px; padding: 10px; border: 1px solid #ccc; border-radius: 5px; font-family: inherit; resize: none; }
+        button { padding: 12px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; transition: 0.3s; }
+        .btn-analyser { background: #6c5ce7; color: white; }
+        .btn-analyser:hover { background: #5a4bcf; }
+        .btn-pdf { background: #00b894; color: white; margin-top: auto; }
+        .btn-pdf:disabled { background: #ccc; cursor: not-allowed; }
+
+        /* ZONE PRINCIPALE DROITE */
+        .main { flex: 1; padding: 40px; overflow-y: auto; }
+        table { width: 100%; border-collapse: collapse; background: white; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        th, td { padding: 15px; text-align: left; border-bottom: 1px solid #eee; }
+        th { background: #6c5ce7; color: white; }
+        .total-row { font-weight: bold; background: #dfe6e9; }
+    </style>
+</head>
+<body>
+
+<div class="sidebar">
+    <h1>🥐 Devo Pro</h1>
+
+    <div>
+        <label>1. Infos Client</label>
+        <textarea id="clientTxt" placeholder="Nom : M. Dupont&#10;Date : 20/12/2026"></textarea>
+    </div>
+
+    <div>
+        <label>2. Commande (IA)</label>
+        <textarea id="commandeTxt" placeholder="- 2 Tables rondes&#10;- 10 Chaises"></textarea>
+    </div>
+
+    <div>
+        <label>3. Image de fond (Optionnel)</label>
+        <input type="file" id="imageInput" accept="image/*">
+    </div>
+
+    <button onclick="lancerAnalyse()" class="btn-analyser">✨ Analyser le texte</button>
+    <button onclick="telechargerPDF()" id="btnPdf" class="btn-pdf" disabled>📥 Télécharger le PDF</button>
+</div>
+
+<div class="main">
+    <h2>Aperçu du Devis</h2>
+    <table id="tableau">
+        <thead>
+        <tr>
+            <th>Produit</th>
+            <th>Quantité</th>
+            <th>Prix Unit.</th>
+            <th>Total</th>
+        </tr>
+        </thead>
+        <tbody id="tbody">
+        <tr><td colspan="4" style="text-align:center">En attente d'analyse...</td></tr>
+        </tbody>
+        <tfoot>
+        <tr class="total-row">
+            <td colspan="3" style="text-align:right">TOTAL TTC :</td>
+            <td id="totalFinal">0.00 €</td>
+        </tr>
+        </tfoot>
+    </table>
+</div>
+
+<script>
+    let panierData = []; // Stockage temporaire
+
+    async function lancerAnalyse() {
+        const texte = document.getElementById('commandeTxt').value;
+
+        // Appel API
+        try {
+            const response = await fetch('http://127.0.0.1:8000/analyser', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text: texte })
+            });
+
+            const data = await response.json();
+            panierData = data.resultat; // On garde les données
+            afficherTableau(panierData);
+            document.getElementById('btnPdf').disabled = false; // On débloque le bouton PDF
+
+        } catch (err) {
+            alert("Erreur : Vérifie que le serveur Python tourne bien !");
+            console.error(err);
+        }
+    }
+
+    function afficherTableau(items) {
+        const tbody = document.getElementById('tbody');
+        tbody.innerHTML = "";
+        let total = 0;
+
+        items.forEach(item => {
+            total += item.total;
+            tbody.innerHTML += `
+                    <tr>
+                        <td>${item.designation}</td>
+                        <td>${item.qte}</td>
+                        <td>${item.prix_unit} €</td>
+                        <td>${item.total.toFixed(2)} €</td>
+                    </tr>
+                `;
+        });
+        document.getElementById('totalFinal').innerText = total.toFixed(2) + " €";
+    }
+
+    async function telechargerPDF() {
+        const formData = new FormData();
+        formData.append('info_client', document.getElementById('clientTxt').value);
+        formData.append('panier_json', JSON.stringify(panierData));
+
+        const imageFile = document.getElementById('imageInput').files[0];
+        if (imageFile) {
+            formData.append('image', imageFile);
+        }
+
+        try {
+            const response = await fetch('http://127.0.0.1:8000/generer-pdf', {
+                method: 'POST',
+                body: formData
+            });
+
+            if (response.ok) {
+                const blob = await response.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = "devis_projet.pdf";
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+            }
+        } catch (err) {
+            console.error("Erreur PDF", err);
+        }
+    }
+</script>
+</body>
+</html>
