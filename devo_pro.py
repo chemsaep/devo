@@ -231,10 +231,18 @@ def generer_rendu_ia(info_client, df_panier, total_ttc, uploaded_bg_file, user_p
         try:
             nom = str(row['Désignation'])
             qte = int(float(row['Qté']))
+            options = str(row.get('Options', '')).strip()
+
             safe_nom = nom.encode('latin-1', 'replace').decode('latin-1')
             item_text = f"{safe_nom}"
             if qte > 1:
                 item_text += f" (x{qte})"
+            
+            # --- OPTIONS ---
+            if options and options.lower() != 'nan' and options.lower() != 'none':
+                safe_opts = options.encode('latin-1', 'replace').decode('latin-1')
+                item_text += f" - {safe_opts}"
+
             pdf.cell(0, 7, item_text, 0, 1, 'C')
         except: pass
         
@@ -460,7 +468,7 @@ else:
         st.markdown(f"<h1>🥐 Devo : Espace de <span style='color:#6c5ce7;'>{username}</span></h1>", unsafe_allow_html=True)
     
         if 'panier_df' not in st.session_state: 
-            st.session_state['panier_df'] = pd.DataFrame(columns=["Désignation", "Prix Unit.", "Qté"])
+            st.session_state['panier_df'] = pd.DataFrame(columns=["Désignation", "Options", "Prix Unit.", "Qté"])
         
         c1, c2, c3 = st.columns([1, 1, 1.2])
     
@@ -498,6 +506,8 @@ else:
                             st.markdown(f"#### {sec['name']}")
                             # Add interactive columns - default False
                             sec_products.insert(0, "Selection", False)
+                            # --- ADD OPTIONS COLUMN ---
+                            sec_products["Options"] = ""
                             sec_products["Qté"] = 1
                             
                             # Widget key includes cart_version to force reset on update
@@ -506,6 +516,7 @@ else:
                                 column_config={
                                     "Selection": st.column_config.CheckboxColumn("Ajout", default=False, width="small"),
                                     "Produit": st.column_config.TextColumn("Produit", disabled=True),
+                                    "Options": st.column_config.TextColumn("Options (Couleur...)", width="medium"),
                                     "Prix": st.column_config.NumberColumn("Prix", format="%.2f €", disabled=True),
                                     "Qté": st.column_config.NumberColumn("Qté", min_value=1, step=1, width="small"),
                                     "section_id": None, # Hide ID
@@ -522,12 +533,14 @@ else:
                     if not orphans.empty:
                         st.markdown("#### Autres Produits")
                         orphans.insert(0, "Selection", False)
+                        orphans["Options"] = ""
                         orphans["Qté"] = 1
                         res_orphans = st.data_editor(
                             orphans,
                             column_config={
                                 "Selection": st.column_config.CheckboxColumn("Ajout", default=False, width="small"),
                                 "Produit": st.column_config.TextColumn("Produit", disabled=True),
+                                "Options": st.column_config.TextColumn("Options (Couleur...)", width="medium"),
                                 "Prix": st.column_config.NumberColumn("Prix", format="%.2f €", disabled=True),
                                 "Qté": st.column_config.NumberColumn("Qté", min_value=1, step=1, width="small"),
                                 "section_id": None,
@@ -556,6 +569,7 @@ else:
                                  for _, row in sel.iterrows():
                                      items_collected.append({
                                         "Désignation": row["Produit"],
+                                        "Options": row["Options"],
                                         "Prix Unit.": float(row["Prix"]),
                                         "Qté": int(row["Qté"])
                                      })
@@ -601,7 +615,7 @@ else:
                                     nom = row['Produit'] # Norm
                                     break
                         
-                        panier.append({"Désignation": nom, "Prix Unit.": prix, "Qté": qte})
+                        panier.append({"Désignation": nom, "Options": "", "Prix Unit.": prix, "Qté": qte})
                     
                     if panier:
                         st.session_state['panier_df'] = pd.concat([st.session_state['panier_df'], pd.DataFrame(panier)], ignore_index=True)
@@ -613,7 +627,17 @@ else:
         with c3:
             st.subheader("3. Devis Final")
             if not st.session_state['panier_df'].empty:
-                ed_df = st.data_editor(st.session_state['panier_df'], num_rows="dynamic", use_container_width=True)
+                # Show Options column in final editor
+                ed_df = st.data_editor(
+                    st.session_state['panier_df'], 
+                    num_rows="dynamic", 
+                    use_container_width=True,
+                    column_config={
+                        "Options": st.column_config.TextColumn("Options", width="medium"),
+                        "Prix Unit.": st.column_config.NumberColumn("Prix", format="%.2f €"),
+                        "Qté": st.column_config.NumberColumn("Qté", step=1)
+                    }
+                )
                 try:
                     tot = (ed_df["Prix Unit."].astype(float) * ed_df["Qté"].astype(float)).sum()
                 except: tot = 0.0
