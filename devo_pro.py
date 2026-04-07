@@ -305,7 +305,7 @@ else:
     with st.sidebar:
         st.title(f"👤 {username.title()}")
         
-        page = st.radio("Navigation", ["Devis & Catalogue", "Mes Clients", "Historique Devis", "Mon Espace Perso"], label_visibility="collapsed")
+        page = st.radio("Navigation", ["Devis & Catalogue", "Historique Devis", "Mon Espace Perso"], label_visibility="collapsed")
         
         st.divider()
         
@@ -476,43 +476,6 @@ else:
                 st.success("Informations, Slogan et Logo mis à jour !")
                 st.rerun()
 
-    elif page == "Mes Clients":
-        st.markdown(f"<h1>👥 Gestion des Clients</h1>", unsafe_allow_html=True)
-        
-        with st.expander("➕ Ajouter un nouveau client", expanded=True):
-            with st.form("add_client_form"):
-                c_name = st.text_input("Nom / Prénom / Société *")
-                c_email = st.text_input("Email")
-                c_phone = st.text_input("Téléphone")
-                c_address = st.text_area("Adresse complète")
-                if st.form_submit_button("Enregistrer le client"):
-                    if c_name:
-                        db.add_client(user_id, c_name, c_email, c_phone, c_address)
-                        st.success(f"Client '{c_name}' ajouté !")
-                        st.rerun()
-                    else:
-                        st.error("Le nom est obligatoire.")
-
-        st.divider()
-        st.subheader("Liste de vos clients")
-        clients = db.get_clients(user_id)
-        if clients:
-            df_clients = pd.DataFrame(clients)
-            # Reorder
-            df_clients = df_clients[['name', 'email', 'phone', 'address', 'id']]
-            st.dataframe(df_clients, use_container_width=True, hide_index=True)
-            
-            c_del_1, c_del_2 = st.columns([3, 1])
-            client_to_del = c_del_1.selectbox("Sélectionner un client à supprimer", [""] + [c['name'] for c in clients])
-            if client_to_del and c_del_2.button("🗑️ Supprimer", use_container_width=True):
-                cid = next((c['id'] for c in clients if c['name'] == client_to_del), None)
-                if cid:
-                    db.delete_client(user_id, cid)
-                    st.warning("Client supprimé.")
-                    st.rerun()
-        else:
-            st.info("Aucun client enregistré pour le moment.")
-
     elif page == "Historique Devis":
         st.markdown(f"<h1>📜 Historique des Devis</h1>", unsafe_allow_html=True)
         
@@ -549,19 +512,7 @@ else:
     
         with c1:
             st.subheader("1. Infos Client")
-            # --- CLIENT SELECTION ---
-            clients = db.get_clients(user_id)
-            if clients:
-                client_choice = st.selectbox("Choisir un client enregistré", ["Saisie manuelle"] + [c['name'] for c in clients])
-                if client_choice != "Saisie manuelle":
-                    c_data = next((c for c in clients if c['name'] == client_choice), None)
-                    if c_data:
-                        initial_txt = f"{c_data['name']}\n{c_data['email']}\n{c_data['phone']}\n{c_data['address']}"
-                    else: initial_txt = ""
-                else: initial_txt = ""
-            else: initial_txt = ""
-            
-            client_txt = st.text_area("Coordonnées...", value=initial_txt, height=150, placeholder="Nom : Khadija\nDate : 08/11/2025")
+            client_txt = st.text_area("Coordonnées...", height=150, placeholder="Nom : Khadija\nDate : 08/11/2025")
     
         with c2:
             st.subheader("2. Commande")

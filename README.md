@@ -37,20 +37,12 @@ Ce guide pas-à-pas est destiné à vous accompagner pour le premier lancement e
 
 ---
 
-## 👥 Étape 4 : Enregistrer un Client (Nouveau !)
-1. Dans le menu latéral de gauche, sélectionnez **"Mes Clients"**.
-2. Remplissez le formulaire d'ajout (Nom, Email, Tel, Adresse).
-3. Cliquez sur **"Enregistrer le client"**. Votre client apparaît désormais dans la liste.
+## 📝 Étape 4 : Remplir les Infos Client
+1. Sur la page principale **"Devis & Catalogue"**, dans la colonne **"1. Infos Client"**, saisissez les coordonnées du client (Nom, Adresse, Date de l'événement...).
 
 ---
 
-## 📝 Étape 5 : Pré-remplir les Infos Client
-1. Sur la page principale **"Devis & Catalogue"**, cherchez le menu déroulant **"Choisir un client enregistré"**.
-2. Sélectionnez le client que vous venez de créer : ses coordonnées s'affichent automatiquement dans le champ texte !
-
----
-
-## 🛒 Étape 6 : Sélectionner les articles
+## 🛒 Étape 5 : Sélectionner les articles
 1. Dans la colonne centrale **"2. Commande"**, restez sur l'onglet **"🛒 Catalogue"**.
 2. Dans les tableaux (ex: Catalogue Général), **cochez** les produits (colonne "Ajout") que vous souhaitez inclure.
 3. Modifiez les quantités et les options directement dans le tableau.
@@ -58,13 +50,13 @@ Ce guide pas-à-pas est destiné à vous accompagner pour le premier lancement e
 
 ---
 
-## 📩 Étape 7 : Télécharger et Archiver le Devis
+## 📩 Étape 6 : Télécharger et Archiver le Devis
 1. En bas à droite, cliquez sur **"📩 Télécharger et Archiver le PDF"**.
 2. Le PDF se télécharge sur votre ordinateur ET une copie est sauvegardée dans le dossier `history/` du projet.
 
 ---
 
-## 📜 Étape 8 : Consulter l'Historique (Nouveau !)
+## 📜 Étape 7 : Consulter l'Historique
 1. Dans le menu latéral de gauche, sélectionnez **"Historique Devis"**.
 2. Vous y retrouverez la trace de tous vos devis passés, avec la date, le prix TTC et un bouton pour **re-télécharger** l'original à tout moment.
 
