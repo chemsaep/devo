@@ -251,8 +251,21 @@ def generer_rendu_ia(info_client, df_panier, total_ttc, uploaded_bg_file, user_p
     pdf.set_draw_color(100, 100, 100)
     pdf.line(x_sep, pdf.get_y(), x_sep + 50, pdf.get_y())
     pdf.ln(5)
+
+    # --- CALCULS TVA ---
+    total_ht = total_ttc # Le total passé est considéré HT par défaut
+    tva = total_ht * 0.20
+    total_ttc_final = total_ht + tva
+
+    pdf.set_font("Helvetica", '', 10)
+    pdf.cell(0, 6, f"Total HT : {total_ht:.2f} EUR", 0, 1, 'R')
+    pdf.cell(0, 6, f"TVA (20%) : {tva:.2f} EUR", 0, 1, 'R')
+    
+    pdf.ln(2)
     pdf.set_font("Helvetica", 'B', 12)
-    pdf.cell(0, 10, f"Tarif total : {total_ttc:.2f} EUR", 0, 1, 'C')
+    pdf.set_text_color(108, 92, 231) # Une couleur pour faire ressortir le total
+    pdf.cell(0, 10, f"TOTAL TTC : {total_ttc_final:.2f} EUR", 0, 1, 'R')
+    pdf.set_text_color(0, 0, 0)
     
     pdf.ln(5)
     pdf.set_font("Helvetica", size=8)
@@ -639,10 +652,17 @@ else:
                     }
                 )
                 try:
-                    tot = (ed_df["Prix Unit."].astype(float) * ed_df["Qté"].astype(float)).sum()
-                except: tot = 0.0
+                    tot_ht = (ed_df["Prix Unit."].astype(float) * ed_df["Qté"].astype(float)).sum()
+                    tva = tot_ht * 0.20
+                    tot_ttc = tot_ht + tva
+                except: 
+                    tot_ht, tva, tot_ttc = 0.0, 0.0, 0.0
                 
-                st.info(f"Total: **{tot:.2f} €**")
+                # Bloc d'affichage stylisé
+                c_ht, c_tva, c_ttc = st.columns(3)
+                c_ht.metric("Total HT", f"{tot_ht:.2f} €")
+                c_tva.metric("TVA (20%)", f"{tva:.2f} €")
+                c_ttc.metric("Total TTC", f"{tot_ttc:.2f} €", delta_color="normal")
                 
                 # Use background from session if no new file is active
                 active_bg = uploaded_bg if uploaded_bg else st.session_state.get('bg_path')
@@ -650,5 +670,5 @@ else:
                 # Pass user profile
                 current_profile = st.session_state.get('user_profile', {})
                 
-                pdf_bytes = generer_rendu_ia(client_txt, ed_df, tot, active_bg, user_profile=current_profile)
+                pdf_bytes = generer_rendu_ia(client_txt, ed_df, tot_ht, active_bg, user_profile=current_profile)
                 st.download_button("📩 Télécharger PDF", pdf_bytes, f"devis_{username}.pdf", "application/pdf", use_container_width=True)

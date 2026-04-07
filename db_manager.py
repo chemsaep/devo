@@ -15,7 +15,17 @@ def init_db():
         CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT UNIQUE NOT NULL,
-            password_hash TEXT NOT NULL
+            password_hash TEXT NOT NULL,
+            company_name TEXT,
+            phone TEXT,
+            contact_email TEXT,
+            bg_image_path TEXT,
+            logo_path TEXT,
+            logo_position TEXT,
+            logo_offset_x INTEGER DEFAULT 0,
+            logo_offset_y INTEGER DEFAULT 0,
+            slogan TEXT,
+            slogan_font TEXT
         )
     ''')
     # Sections table (tables of products)
@@ -218,19 +228,28 @@ def update_user_profile(user_id, company_name, phone, contact_email, logo_path=N
     conn = sqlite3.connect(DB_NAME)
     c = conn.cursor()
     try:
-        # Check columns
+        # Check columns and add missing ones
         c.execute("PRAGMA table_info(users)")
         cols = [info[1] for info in c.fetchall()]
-        if 'logo_path' not in cols:
-             c.execute("ALTER TABLE users ADD COLUMN logo_path TEXT")
-             c.execute("ALTER TABLE users ADD COLUMN logo_position TEXT")
-        if 'logo_offset_x' not in cols:
-             c.execute("ALTER TABLE users ADD COLUMN logo_offset_x INTEGER DEFAULT 0")
-             c.execute("ALTER TABLE users ADD COLUMN logo_offset_y INTEGER DEFAULT 0")
-        if 'slogan' not in cols:
-             c.execute("ALTER TABLE users ADD COLUMN slogan TEXT")
-        if 'slogan_font' not in cols:
-             c.execute("ALTER TABLE users ADD COLUMN slogan_font TEXT")
+        
+        missing_cols = {
+            'company_name': 'TEXT',
+            'phone': 'TEXT',
+            'contact_email': 'TEXT',
+            'bg_image_path': 'TEXT',
+            'logo_path': 'TEXT',
+            'logo_position': 'TEXT',
+            'logo_offset_x': 'INTEGER DEFAULT 0',
+            'logo_offset_y': 'INTEGER DEFAULT 0',
+            'slogan': 'TEXT',
+            'slogan_font': 'TEXT'
+        }
+        
+        for col, col_type in missing_cols.items():
+            if col not in cols:
+                try:
+                    c.execute(f"ALTER TABLE users ADD COLUMN {col} {col_type}")
+                except: pass
         
         if logo_path is not None:
              c.execute("""
