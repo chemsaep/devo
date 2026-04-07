@@ -305,7 +305,7 @@ else:
     with st.sidebar:
         st.title(f"👤 {username.title()}")
         
-        page = st.radio("Navigation", ["Devis & Catalogue", "Mon Espace Perso"], label_visibility="collapsed")
+        page = st.radio("Navigation", ["Devis & Catalogue", "Mes Clients", "Historique Devis", "Mon Espace Perso"], label_visibility="collapsed")
         
         st.divider()
         
@@ -476,6 +476,68 @@ else:
                 st.success("Informations, Slogan et Logo mis à jour !")
                 st.rerun()
 
+    elif page == "Mes Clients":
+        st.markdown(f"<h1>👥 Gestion des Clients</h1>", unsafe_allow_html=True)
+        
+        with st.expander("➕ Ajouter un nouveau client", expanded=True):
+            with st.form("add_client_form"):
+                c_name = st.text_input("Nom / Prénom / Société *")
+                c_email = st.text_input("Email")
+                c_phone = st.text_input("Téléphone")
+                c_address = st.text_area("Adresse complète")
+                if st.form_submit_button("Enregistrer le client"):
+                    if c_name:
+                        db.add_client(user_id, c_name, c_email, c_phone, c_address)
+                        st.success(f"Client '{c_name}' ajouté !")
+                        st.rerun()
+                    else:
+                        st.error("Le nom est obligatoire.")
+
+        st.divider()
+        st.subheader("Liste de vos clients")
+        clients = db.get_clients(user_id)
+        if clients:
+            df_clients = pd.DataFrame(clients)
+            # Reorder
+            df_clients = df_clients[['name', 'email', 'phone', 'address', 'id']]
+            st.dataframe(df_clients, use_container_width=True, hide_index=True)
+            
+            c_del_1, c_del_2 = st.columns([3, 1])
+            client_to_del = c_del_1.selectbox("Sélectionner un client à supprimer", [""] + [c['name'] for c in clients])
+            if client_to_del and c_del_2.button("🗑️ Supprimer", use_container_width=True):
+                cid = next((c['id'] for c in clients if c['name'] == client_to_del), None)
+                if cid:
+                    db.delete_client(user_id, cid)
+                    st.warning("Client supprimé.")
+                    st.rerun()
+        else:
+            st.info("Aucun client enregistré pour le moment.")
+
+    elif page == "Historique Devis":
+        st.markdown(f"<h1>📜 Historique des Devis</h1>", unsafe_allow_html=True)
+        
+        history = db.get_quotes_history(user_id)
+        if not history:
+            st.info("Votre historique est vide.")
+        else:
+            for q in history:
+                with st.container():
+                    col_info, col_actions = st.columns([4, 1])
+                    with col_info:
+                        st.markdown(f"**Devis pour : {q['client_name']}**")
+                        st.caption(f"Le {q['created_at']} | Total TTC : {q['total_ttc']:.2f} €")
+                    
+                    with col_actions:
+                        # Re-download button
+                        if q['pdf_path'] and os.path.exists(q['pdf_path']):
+                            with open(q['pdf_path'], "rb") as f:
+                                st.download_button("📩", f, f"devis_{q['id']}.pdf", "application/pdf", key=f"dl_{q['id']}")
+                        
+                        if st.button("🗑️", key=f"del_{q['id']}"):
+                            db.delete_quote_from_history(user_id, q['id'])
+                            st.rerun()
+                    st.divider()
+
     elif page == "Devis & Catalogue":
         # Header styled
         st.markdown(f"<h1>🥐 Devo : Espace de <span style='color:#6c5ce7;'>{username}</span></h1>", unsafe_allow_html=True)
@@ -487,7 +549,19 @@ else:
     
         with c1:
             st.subheader("1. Infos Client")
-            client_txt = st.text_area("Coordonnées...", height=150, placeholder="Nom : Khadija\nDate : 08/11/2025")
+            # --- CLIENT SELECTION ---
+            clients = db.get_clients(user_id)
+            if clients:
+                client_choice = st.selectbox("Choisir un client enregistré", ["Saisie manuelle"] + [c['name'] for c in clients])
+                if client_choice != "Saisie manuelle":
+                    c_data = next((c for c in clients if c['name'] == client_choice), None)
+                    if c_data:
+                        initial_txt = f"{c_data['name']}\n{c_data['email']}\n{c_data['phone']}\n{c_data['address']}"
+                    else: initial_txt = ""
+                else: initial_txt = ""
+            else: initial_txt = ""
+            
+            client_txt = st.text_area("Coordonnées...", value=initial_txt, height=150, placeholder="Nom : Khadija\nDate : 08/11/2025")
     
         with c2:
             st.subheader("2. Commande")
@@ -671,4 +745,23 @@ else:
                 current_profile = st.session_state.get('user_profile', {})
                 
                 pdf_bytes = generer_rendu_ia(client_txt, ed_df, tot_ht, active_bg, user_profile=current_profile)
-                st.download_button("📩 Télécharger PDF", pdf_bytes, f"devis_{username}.pdf", "application/pdf", use_container_width=True)
+                
+                # --- AUTO-SAVE TO HISTORY ---
+                if st.download_button("📩 Télécharger et Archiver le PDF", pdf_bytes, f"devis_{username}.pdf", "application/pdf", use_container_width=True):
+                    # For Streamlit, button click triggers rerun. 
+                    # We save the PDF to history folder.
+                    history_dir = "history"
+                    if not os.path.exists(history_dir):
+                        os.makedirs(history_dir)
+                    
+                    import time
+                    fname = f"quote_{user_id}_{int(time.time())}.pdf"
+                    h_path = os.path.join(history_dir, fname)
+                    
+                    with open(h_path, "wb") as f:
+                        f.write(pdf_bytes)
+                    
+                    # Log in DB
+                    c_name = client_txt.split('\n')[0] if client_txt else "Inconnu"
+                    db.add_quote_to_history(user_id, c_name, tot_ht, tva, tot_ttc, h_path)
+                    st.success("Devis archivé dans l'historique !")

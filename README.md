@@ -37,27 +37,36 @@ Ce guide pas-à-pas est destiné à vous accompagner pour le premier lancement e
 
 ---
 
-## 📝 Étape 4 : Remplir les Infos Client
-1. Sur la page principale, dans la colonne **"1. Infos Client"**, saisissez les coordonnées du client (Nom, Adresse, Date de l'événement...).
+## 👥 Étape 4 : Enregistrer un Client (Nouveau !)
+1. Dans le menu latéral de gauche, sélectionnez **"Mes Clients"**.
+2. Remplissez le formulaire d'ajout (Nom, Email, Tel, Adresse).
+3. Cliquez sur **"Enregistrer le client"**. Votre client apparaît désormais dans la liste.
 
 ---
 
-## 🛒 Étape 5 : Sélectionner les articles
+## 📝 Étape 5 : Pré-remplir les Infos Client
+1. Sur la page principale **"Devis & Catalogue"**, cherchez le menu déroulant **"Choisir un client enregistré"**.
+2. Sélectionnez le client que vous venez de créer : ses coordonnées s'affichent automatiquement dans le champ texte !
+
+---
+
+## 🛒 Étape 6 : Sélectionner les articles
 1. Dans la colonne centrale **"2. Commande"**, restez sur l'onglet **"🛒 Catalogue"**.
-2. Dans les tableaux (ex: Catalogue Général), **cochez** les produits que vous souhaitez inclure dans le devis.
-3. Vous pouvez modifier les quantités et les options directement dans le tableau.
+2. Dans les tableaux (ex: Catalogue Général), **cochez** les produits (colonne "Ajout") que vous souhaitez inclure.
+3. Modifiez les quantités et les options directement dans le tableau.
+4. Cliquez sur le bouton **"➕ Ajouter TOTALE sélection au devis"**.
 
 ---
 
-## ➕ Étape 6 : Valider la sélection
-1. Cliquez sur le bouton **"➕ Ajouter TOTALE sélection au devis"**.
-2. Les articles apparaîtront alors dans la colonne de droite dans le tableau de récapitulatif.
+## 📩 Étape 7 : Télécharger et Archiver le Devis
+1. En bas à droite, cliquez sur **"📩 Télécharger et Archiver le PDF"**.
+2. Le PDF se télécharge sur votre ordinateur ET une copie est sauvegardée dans le dossier `history/` du projet.
 
 ---
 
-## 📩 Étape 7 : Télécharger le Devis
-1. En bas à droite de l'écran, le bouton **"📩 Télécharger PDF"** est devenu actif.
-2. Cliquez dessus pour générer et enregistrer votre devis final avec logo, fond personnalisé et calculs automatiques.
+## 📜 Étape 8 : Consulter l'Historique (Nouveau !)
+1. Dans le menu latéral de gauche, sélectionnez **"Historique Devis"**.
+2. Vous y retrouverez la trace de tous vos devis passés, avec la date, le prix TTC et un bouton pour **re-télécharger** l'original à tout moment.
 
 ---
 *Réalisé par Chamsdine Niang.*

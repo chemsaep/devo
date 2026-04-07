@@ -1,3 +1,4 @@
+import os
 import sqlite3
 from passlib.context import CryptContext
 import pandas as pd
@@ -50,6 +51,36 @@ def init_db():
             FOREIGN KEY(section_id) REFERENCES sections(id)
         )
     ''') 
+    
+    # Clients table
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS clients (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            name TEXT NOT NULL,
+            email TEXT,
+            phone TEXT,
+            address TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(user_id) REFERENCES users(id)
+        )
+    ''')
+
+    # Quotes History table
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS quotes_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            client_name TEXT,
+            total_ht REAL,
+            tva REAL,
+            total_ttc REAL,
+            pdf_path TEXT,
+            items_json TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(user_id) REFERENCES users(id)
+        )
+    ''')
     
     # Check if section_id exists in catalogues, if not add it
     try:
@@ -306,3 +337,60 @@ def get_user_profile(user_id):
         return {}
     finally:
         conn.close()
+# --- CLIENTS MANAGEMENT ---
+def add_client(user_id, name, email="", phone="", address=""):
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute("INSERT INTO clients (user_id, name, email, phone, address) VALUES (?, ?, ?, ?, ?)", (user_id, name, email, phone, address))
+    conn.commit()
+    conn.close()
+
+def get_clients(user_id):
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    c = conn.cursor()
+    c.execute("SELECT * FROM clients WHERE user_id = ? ORDER BY name", (user_id,))
+    rows = c.fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
+
+def delete_client(user_id, client_id):
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute("DELETE FROM clients WHERE id = ? AND user_id = ?", (client_id, user_id))
+    conn.commit()
+    conn.close()
+
+# --- QUOTES HISTORY ---
+def add_quote_to_history(user_id, client_name, total_ht, tva, total_ttc, pdf_path, items_json=""):
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute("""
+        INSERT INTO quotes_history (user_id, client_name, total_ht, tva, total_ttc, pdf_path, items_json) 
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, (user_id, client_name, total_ht, tva, total_ttc, pdf_path, items_json))
+    conn.commit()
+    conn.close()
+
+def get_quotes_history(user_id):
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    c = conn.cursor()
+    c.execute("SELECT * FROM quotes_history WHERE user_id = ? ORDER BY created_at DESC", (user_id,))
+    rows = c.fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
+
+def delete_quote_from_history(user_id, quote_id):
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    # Find PDF path to delete file
+    c.execute("SELECT pdf_path FROM quotes_history WHERE id = ? AND user_id = ?", (quote_id, user_id))
+    row = c.fetchone()
+    if row and row[0] and os.path.exists(row[0]):
+        try: os.unlink(row[0])
+        except: pass
+    
+    c.execute("DELETE FROM quotes_history WHERE id = ? AND user_id = ?", (quote_id, user_id))
+    conn.commit()
+    conn.close()
