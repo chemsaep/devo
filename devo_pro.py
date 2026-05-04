@@ -156,7 +156,7 @@ class FusionIA(FPDF):
         self.set_text_color(100, 100, 100)
         self.cell(0, 10, "Document généré par Devo ", 0, 0, 'C')
 
-def generer_rendu_ia(info_client, df_panier, total_ttc, uploaded_bg_file, user_profile=None):
+def generer_rendu_ia(info_client, df_panier, total_ht_val, uploaded_bg_file, user_profile=None, remise_globale=0.0):
     bg_path = None
     if uploaded_bg_file:
         try:
@@ -242,6 +242,10 @@ def generer_rendu_ia(info_client, df_panier, total_ttc, uploaded_bg_file, user_p
             if options and options.lower() != 'nan' and options.lower() != 'none':
                 safe_opts = options.encode('latin-1', 'replace').decode('latin-1')
                 item_text += f" - {safe_opts}"
+                
+            remise_pct = float(row.get('Remise (%)', 0))
+            if remise_pct > 0:
+                item_text += f" [Remise -{remise_pct:.0f}%]"
 
             pdf.cell(0, 7, item_text, 0, 1, 'C')
         except: pass
@@ -253,7 +257,12 @@ def generer_rendu_ia(info_client, df_panier, total_ttc, uploaded_bg_file, user_p
     pdf.ln(5)
 
     # --- CALCULS TVA ---
-    total_ht = total_ttc # Le total passé est considéré HT par défaut
+    total_ht = total_ht_val # Le total calculé passé en argument
+    if remise_globale > 0:
+        pdf.set_font("Helvetica", 'I', 10)
+        pdf.cell(0, 6, f"Remise globale déduite : {remise_globale:.0f} %", 0, 1, 'R')
+        pdf.ln(2)
+
     tva = total_ht * 0.20
     total_ttc_final = total_ht + tva
 
@@ -305,7 +314,7 @@ else:
     with st.sidebar:
         st.title(f"👤 {username.title()}")
         
-        page = st.radio("Navigation", ["Devis & Catalogue", "Historique Devis", "Mon Espace Perso"], label_visibility="collapsed")
+        page = st.radio("Navigation", ["Devis & Catalogue", "Historique Devis", "Mon Espace Perso", "Tableau de bord"], label_visibility="collapsed")
         
         st.divider()
         
@@ -485,11 +494,32 @@ else:
         else:
             for q in history:
                 with st.container():
-                    col_info, col_actions = st.columns([4, 1])
+                    col_info, col_status, col_actions = st.columns([2.5, 1.5, 1])
                     with col_info:
                         st.markdown(f"**Devis pour : {q['client_name']}**")
                         st.caption(f"Le {q['created_at']} | Total TTC : {q['total_ttc']:.2f} €")
                     
+                    with col_status:
+                        status = q.get('status', 'En attente')
+                        if status == 'Validé':
+                            st.success("✅ Validé (Bon pour accord)")
+                        elif status == 'Refusé':
+                            st.error("❌ Refusé")
+                        else:
+                            st.warning("⏳ En attente de signature")
+                            
+                        # Change status
+                        new_stat = st.selectbox(
+                            "Changer le statut", 
+                            ["En attente", "Validé", "Refusé"], 
+                            index=["En attente", "Validé", "Refusé"].index(status), 
+                            key=f"stat_{q['id']}", 
+                            label_visibility="collapsed"
+                        )
+                        if new_stat != status:
+                            db.update_quote_status(user_id, q['id'], new_stat)
+                            st.rerun()
+
                     with col_actions:
                         # Re-download button
                         if q['pdf_path'] and os.path.exists(q['pdf_path']):
@@ -501,18 +531,65 @@ else:
                             st.rerun()
                     st.divider()
 
+    elif page == "Tableau de bord":
+        st.markdown(f"<h1>📊 Tableau de Bord</h1>", unsafe_allow_html=True)
+        st.write("Retrouvez ici vos indicateurs commerciaux basés sur l'historique des devis.")
+        
+        history = db.get_quotes_history(user_id)
+        
+        total_devis = len(history)
+        devis_acceptes = [q for q in history if q.get('status') == 'Validé']
+        nb_acceptes = len(devis_acceptes)
+        
+        devis_attente = [q for q in history if q.get('status') == 'En attente' or not q.get('status')]
+        nb_attente = len(devis_attente)
+        
+        devis_refuses = [q for q in history if q.get('status') == 'Refusé']
+        nb_refuses = len(devis_refuses)
+        
+        ca_projete = sum([float(q['total_ht']) for q in devis_acceptes])
+        ca_potentiel = sum([float(q['total_ht']) for q in devis_attente])
+        
+        st.markdown("### Volumétrie des Devis")
+        col1, col2, col3, col4 = st.columns(4)
+        col1.metric("Total Créés", f"{total_devis}")
+        col2.metric("En attente ⏳", f"{nb_attente}")
+        col3.metric("Validés ✅", f"{nb_acceptes}")
+        col4.metric("Refusés ❌", f"{nb_refuses}")
+        
+        st.divider()
+        st.markdown("### Chiffre d'Affaires")
+        st.metric("CA Généré (Devis Validés) HT", f"{ca_projete:,.2f} €".replace(',', ' '), help="Total HT des devis ayant le statut 'Validé'")
+
     elif page == "Devis & Catalogue":
         # Header styled
-        st.markdown(f"<h1>🥐 Devo : Espace de <span style='color:#6c5ce7;'>{username}</span></h1>", unsafe_allow_html=True)
+        col_title, col_btn = st.columns([4, 1])
+        with col_title:
+            st.markdown(f"<h1>🥐 Devo : Espace de <span style='color:#6c5ce7;'>{username}</span></h1>", unsafe_allow_html=True)
+        with col_btn:
+            st.write("") # spacer
+            if st.button("🧹 Nouveau Client", use_container_width=True, help="Remet à zéro le panier, les coordonnées et les paramètres de réduction"):
+                st.session_state['panier_df'] = pd.DataFrame(columns=["Désignation", "Options", "Prix Unit.", "Qté", "Remise (%)"])
+                st.session_state['in_client_txt'] = ""
+                st.session_state['in_remise_globale'] = 0.0
+                st.session_state['cart_version'] = st.session_state.get('cart_version', 0) + 1
+                st.rerun()
     
         if 'panier_df' not in st.session_state: 
-            st.session_state['panier_df'] = pd.DataFrame(columns=["Désignation", "Options", "Prix Unit.", "Qté"])
+            st.session_state['panier_df'] = pd.DataFrame(columns=["Désignation", "Options", "Prix Unit.", "Qté", "Remise (%)"])
+        if 'in_client_txt' not in st.session_state:
+            st.session_state['in_client_txt'] = ""
+        if 'in_remise_globale' not in st.session_state:
+            st.session_state['in_remise_globale'] = 0.0
         
         c1, c2, c3 = st.columns([1, 1, 1.2])
     
         with c1:
             st.subheader("1. Infos Client")
-            client_txt = st.text_area("Coordonnées...", height=150, placeholder="Nom : Khadija\nDate : 08/11/2025")
+            client_txt = st.text_area("Coordonnées...", height=150, placeholder="Nom : Khadija\nDate : 08/11/2025", key="in_client_txt")
+            
+            st.markdown("#### Réduction Commerciale")
+            remise_globale_pct = st.number_input("Remise globale pour ce client (%)", min_value=0.0, max_value=100.0, step=1.0, key="in_remise_globale")
     
         with c2:
             st.subheader("2. Commande")
@@ -609,7 +686,8 @@ else:
                                         "Désignation": row["Produit"],
                                         "Options": row["Options"],
                                         "Prix Unit.": float(row["Prix"]),
-                                        "Qté": int(row["Qté"])
+                                        "Qté": int(row["Qté"]),
+                                        "Remise (%)": 0.0
                                      })
 
                     if items_collected:
@@ -653,7 +731,7 @@ else:
                                     nom = row['Produit'] # Norm
                                     break
                         
-                        panier.append({"Désignation": nom, "Options": "", "Prix Unit.": prix, "Qté": qte})
+                        panier.append({"Désignation": nom, "Options": "", "Prix Unit.": prix, "Qté": qte, "Remise (%)": 0.0})
                     
                     if panier:
                         st.session_state['panier_df'] = pd.concat([st.session_state['panier_df'], pd.DataFrame(panier)], ignore_index=True)
@@ -664,7 +742,29 @@ else:
     
         with c3:
             st.subheader("3. Devis Final")
+            # --- REDUCTIONS PAR LOT ---
+            with st.expander("🎁 Appliquer une réduction par quantité"):
+                col_seuil, col_rem, col_btn = st.columns([1, 1, 1])
+                with col_seuil:
+                    seuil_qte = st.number_input("Si Qté >=", min_value=2, value=10, step=1)
+                with col_rem:
+                    seuil_remise = st.number_input("Remise (%) à appliquer", min_value=0.0, max_value=100.0, value=5.0, step=1.0)
+                with col_btn:
+                    st.write("") # spacer
+                    st.write("")
+                    if st.button("Appliquer aux lignes"):
+                        if not st.session_state['panier_df'].empty:
+                            if "Remise (%)" not in st.session_state['panier_df'].columns:
+                                st.session_state['panier_df']["Remise (%)"] = 0.0
+                            mask = st.session_state['panier_df']['Qté'].astype(int) >= seuil_qte
+                            st.session_state['panier_df'].loc[mask, 'Remise (%)'] = seuil_remise
+                            st.rerun()
+
             if not st.session_state['panier_df'].empty:
+                # Ensure Remise column exists for older sessions
+                if "Remise (%)" not in st.session_state['panier_df'].columns:
+                    st.session_state['panier_df']["Remise (%)"] = 0.0
+
                 # Show Options column in final editor
                 ed_df = st.data_editor(
                     st.session_state['panier_df'], 
@@ -673,14 +773,25 @@ else:
                     column_config={
                         "Options": st.column_config.TextColumn("Options", width="medium"),
                         "Prix Unit.": st.column_config.NumberColumn("Prix", format="%.2f €"),
-                        "Qté": st.column_config.NumberColumn("Qté", step=1)
+                        "Qté": st.column_config.NumberColumn("Qté", step=1),
+                        "Remise (%)": st.column_config.NumberColumn("Remise (%)", min_value=0.0, max_value=100.0, format="%.2f %%")
                     }
                 )
+                
                 try:
-                    tot_ht = (ed_df["Prix Unit."].astype(float) * ed_df["Qté"].astype(float)).sum()
+                    remise_serie = ed_df.get("Remise (%)")
+                    # Handle case where column might be missing robustly
+                    if remise_serie is None:
+                        remise_serie = pd.Series(0, index=ed_df.index)
+                    else:
+                        remise_serie = remise_serie.fillna(0).astype(float)
+                        
+                    prix_unitaire_remise = ed_df["Prix Unit."].astype(float) * (1 - remise_serie / 100)
+                    tot_ht_avant_globale = (prix_unitaire_remise * ed_df["Qté"].astype(float)).sum()
+                    tot_ht = tot_ht_avant_globale * (1 - remise_globale_pct / 100)
                     tva = tot_ht * 0.20
                     tot_ttc = tot_ht + tva
-                except: 
+                except Exception as e: 
                     tot_ht, tva, tot_ttc = 0.0, 0.0, 0.0
                 
                 # Bloc d'affichage stylisé
@@ -695,7 +806,7 @@ else:
                 # Pass user profile
                 current_profile = st.session_state.get('user_profile', {})
                 
-                pdf_bytes = generer_rendu_ia(client_txt, ed_df, tot_ht, active_bg, user_profile=current_profile)
+                pdf_bytes = generer_rendu_ia(client_txt, ed_df, tot_ht, active_bg, user_profile=current_profile, remise_globale=remise_globale_pct)
                 
                 # --- AUTO-SAVE TO HISTORY ---
                 if st.download_button("📩 Télécharger et Archiver le PDF", pdf_bytes, f"devis_{username}.pdf", "application/pdf", use_container_width=True):

@@ -77,6 +77,7 @@ def init_db():
             total_ttc REAL,
             pdf_path TEXT,
             items_json TEXT,
+            status TEXT DEFAULT 'En attente',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY(user_id) REFERENCES users(id)
         )
@@ -88,6 +89,14 @@ def init_db():
     except sqlite3.OperationalError:
         try:
             c.execute("ALTER TABLE catalogues ADD COLUMN section_id INTEGER")
+        except: pass
+
+    # Check if status exists in quotes_history, if not add it
+    try:
+        c.execute("SELECT status FROM quotes_history LIMIT 1")
+    except sqlite3.OperationalError:
+        try:
+            c.execute("ALTER TABLE quotes_history ADD COLUMN status TEXT DEFAULT 'En attente'")
         except: pass
 
     conn.commit()
@@ -392,5 +401,12 @@ def delete_quote_from_history(user_id, quote_id):
         except: pass
     
     c.execute("DELETE FROM quotes_history WHERE id = ? AND user_id = ?", (quote_id, user_id))
+    conn.commit()
+    conn.close()
+
+def update_quote_status(user_id, quote_id, new_status):
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute("UPDATE quotes_history SET status = ? WHERE id = ? AND user_id = ?", (new_status, quote_id, user_id))
     conn.commit()
     conn.close()
